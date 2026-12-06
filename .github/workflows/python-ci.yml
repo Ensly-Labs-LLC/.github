@@ -1,0 +1,102 @@
+# Reusable Python CI: uv sync (locked), ruff lint + format check, mypy, pytest + coverage.
+#
+#   jobs:
+#     ci:
+#       uses: Ensly-Labs-LLC/.github/.github/workflows/python-ci.yml@main
+#       with:
+#         python-versions: '["3.12"]'
+#       secrets:
+#         ssh-private-key: ${{ secrets.CONTRACTS_DEPLOY_KEY }}  # only if you depend on private git repos
+name: python-ci
+
+on:
+  workflow_call:
+    inputs:
+      python-versions:
+        description: JSON list of Python versions to test.
+        type: string
+        default: '["3.12"]'
+      uv-version:
+        type: string
+        default: "0.13.13"
+      working-directory:
+        type: string
+        default: "."
+      mypy-target:
+        description: Paths passed to mypy. Empty string skips mypy.
+        type: string
+        default: "src"
+      pytest-args:
+        type: string
+        default: ""
+      run-pytest:
+        type: boolean
+        default: true
+      extra-command:
+        description: Optional shell command run after tests (e.g. compile pipelines, run evals).
+        type: string
+        default: ""
+    secrets:
+      ssh-private-key:
+        description: SSH key with read access to private git dependencies (e.g. ensly-contracts).
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (py${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ${{ fromJSON(inputs.python-versions) }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    env:
+      HAS_SSH_KEY: ${{ secrets.ssh-private-key != '' }}
+      MYPY_TARGET: ${{ inputs.mypy-target }}
+      PYTEST_ARGS: ${{ inputs.pytest-args }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Load SSH key for private git dependencies
+        if: env.HAS_SSH_KEY == 'true'
+        uses: webfactory/ssh-agent@v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.ssh-private-key }}
+          log-public-key: false
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: ${{ inputs.uv-version }}
+          python-version: ${{ matrix.python }}
+          working-directory: ${{ inputs.working-directory }}
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+
+      - name: Install (locked)
+        run: uv sync --locked --all-extras
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format
+        run: uv run ruff format --check .
+
+      - name: Mypy
+        if: inputs.mypy-target != ''
+        run: uv run mypy $MYPY_TARGET
+
+      - name: Pytest
+        if: inputs.run-pytest
+        run: uv run pytest --cov --cov-report=term-missing $PYTEST_ARGS
+
+      - name: Extra checks
+        if: inputs.extra-command != ''
+        run: ${{ inputs.extra-command }}

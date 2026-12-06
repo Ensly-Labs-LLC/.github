@@ -1,0 +1,83 @@
+# Reusable Terraform static checks: fmt -check, init -backend=false + validate per root
+# module, tflint, and checkov. Does NOT plan or apply (that lives in ensly-infra with WIF).
+name: terraform-ci
+
+on:
+  workflow_call:
+    inputs:
+      root-modules:
+        description: JSON list of directories to init + validate.
+        type: string
+        required: true
+      terraform-version:
+        type: string
+        default: "1.17.3"
+      tflint-version:
+        type: string
+        default: "v0.66.0"
+      checkov-soft-fail:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  fmt-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          terraform_wrapper: false
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+      - uses: terraform-linters/setup-tflint@v6.3.2
+        with:
+          tflint_version: ${{ inputs.tflint-version }}
+      - name: tflint
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --init
+          tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl" --format compact
+
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: ${{ fromJSON(inputs.root-modules) }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v4.0.1
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          terraform_wrapper: false
+      - name: init + validate
+        working-directory: ${{ matrix.dir }}
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+  checkov:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: bridgecrewio/checkov-action@v12.1347.0
+        with:
+          directory: .
+          framework: terraform
+          quiet: true
+          output_format: cli
+          soft_fail: ${{ inputs.checkov-soft-fail }}
