@@ -6,7 +6,7 @@
 #       with:
 #         python-versions: '["3.12"]'
 #       secrets:
-#         ssh-private-key: ${{ secrets.CONTRACTS_DEPLOY_KEY }}  # only if you depend on private git repos
+#         ssh-private-key: ${{ secrets.ENSLY_DEPS_SSH_KEY }}  # only if you depend on private git repos
 name: python-ci
 
 on:
