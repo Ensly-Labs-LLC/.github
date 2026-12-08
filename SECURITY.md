@@ -1,6 +1,6 @@
 # Security Policy
 
-Ensly builds software that monitors hospital equipment and energy infrastructure.
+Ensly builds software that monitors hospital equipment.
 We take security reports seriously.
 
 ## Reporting a vulnerability
