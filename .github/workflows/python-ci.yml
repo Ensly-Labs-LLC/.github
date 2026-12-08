@@ -5,6 +5,7 @@
 #       uses: Ensly-Labs-LLC/.github/.github/workflows/python-ci.yml@main
 #       with:
 #         python-versions: '["3.12"]'
+#         postgres-url-env: ENSLY_TEST_DATABASE_URL  # optional: start Postgres, export its URL
 #       secrets:
 #         ssh-private-key: ${{ secrets.ENSLY_DEPS_SSH_KEY }}  # only if you depend on private git repos
 name: python-ci
@@ -36,6 +37,16 @@ on:
         description: Optional shell command run after tests (e.g. compile pipelines, run evals).
         type: string
         default: ""
+      postgres-url-env:
+        description: >-
+          If set, start a throwaway Postgres before the tests and export its URL in this
+          environment variable (e.g. ENSLY_TEST_DATABASE_URL). Empty: no Postgres.
+        type: string
+        default: ""
+      postgres-image:
+        description: Postgres image for postgres-url-env (match Cloud SQL's major version).
+        type: string
+        default: "postgres:17"
     secrets:
       ssh-private-key:
         description: SSH key with read access to private git dependencies (e.g. ensly-contracts).
@@ -79,6 +90,21 @@ jobs:
           working-directory: ${{ inputs.working-directory }}
           enable-cache: true
           cache-dependency-glob: "**/uv.lock"
+
+      - name: Start Postgres
+        if: inputs.postgres-url-env != ''
+        env:
+          URL_ENV: ${{ inputs.postgres-url-env }}
+          IMAGE: ${{ inputs.postgres-image }}
+        run: |
+          docker run -d --name ci-postgres -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER=ci -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=ci "$IMAGE"
+          for _ in $(seq 1 60); do
+            docker exec ci-postgres pg_isready -U ci -d ci -h 127.0.0.1 && break
+            sleep 1
+          done
+          docker exec ci-postgres pg_isready -U ci -d ci -h 127.0.0.1
+          echo "$URL_ENV=postgresql://ci:ci@127.0.0.1:5432/ci" >> "$GITHUB_ENV"
 
       - name: Install (locked)
         run: uv sync --locked --all-extras
